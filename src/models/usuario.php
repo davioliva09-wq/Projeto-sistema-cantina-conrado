@@ -55,7 +55,6 @@ class UsuarioComum extends Usuario {
         return false;
     }
 
-
     public function login($email, $senha) {
         $sql = "SELECT id_usuario, email, senha, cargo FROM usuarios WHERE email = :email";
         $stmt = $this->db->prepare($sql);
@@ -118,8 +117,10 @@ class UsuarioComum extends Usuario {
     }
 
     public function buscaUsuario($busca = '') {
-        $sql = "SELECT id_usuario, nome_completo, email, telefone FROM usuarios 
-                WHERE id_usuario LIKE :busca OR nome_completo LIKE :busca OR email LIKE :busca OR telefone LIKE :busca";
+        $sql = "SELECT * FROM usuarios 
+                WHERE (id_usuario LIKE :busca OR nome_completo LIKE :busca OR email LIKE :busca OR telefone LIKE :busca)
+                AND cargo != 'ADM'
+                ORDER BY nome_completo ASC";
         $stmt = $this->db->prepare($sql);
         $termo = "%" . $busca . "%";
         $stmt->bindParam(":busca", $termo);
@@ -135,47 +136,40 @@ class UsuarioComum extends Usuario {
         return $stmt->fetch(PDO::FETCH_ASSOC);
     }
 
-    
-
     public function mostDados($id_usuario) {
         $sql = "SELECT id_usuario, nome_completo, email, telefone 
                 FROM usuarios 
-                WHERE id_usuario = :id_usuario AND cargo = 'usuario'"; 
+                WHERE id_usuario = :id_usuario AND cargo = 'COMUM'"; 
         $stmt = $this->db->prepare($sql); 
         $stmt->bindValue(':id_usuario', $id_usuario, PDO::PARAM_INT); 
         $stmt->execute(); 
         return $stmt->fetch(PDO::FETCH_ASSOC);
     }
 
-
     public function logout(string $redirecionarPara = 'login.php') {
-    if (session_status() === PHP_SESSION_NONE) {
-        session_start();
+        if (session_status() === PHP_SESSION_NONE) {
+            session_start();
+        }
+
+        $_SESSION = [];
+
+        if (ini_get("session.use_cookies")) {
+            $params = session_get_cookie_params();
+            setcookie(
+                session_name(),
+                '',
+                time() - 42000,
+                $params["path"],
+                $params["domain"],
+                $params["secure"],
+                $params["httponly"]
+            );
+        }
+
+        session_destroy();
+
+        header("Location: ../views/index.php");
+        exit();
     }
-
-    $_SESSION = [];
-
-    if (ini_get("session.use_cookies")) {
-        $params = session_get_cookie_params();
-        setcookie(
-            session_name(),
-            '',
-            time() - 42000,
-            $params["path"],
-            $params["domain"],
-            $params["secure"],
-            $params["httponly"]
-        );
-    }
-
-    session_destroy();
-
-    header("Location: ../views/index.php" );
-    exit();
-}
-
-
-    
-
 }
 ?>

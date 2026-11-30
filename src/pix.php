@@ -1,5 +1,10 @@
+
 <?php
 session_start();
+
+ini_set('display_errors', 1);
+ini_set('display_startup_errors', 1);
+error_reporting(E_ALL);
 
 $config = require_once(__DIR__ . '/api/file.php');
 require_once(__DIR__ . '/routes/conexao.php');
@@ -10,84 +15,304 @@ if (empty($_SESSION['usuario_id'])) {
     die("Você precisa estar logado para finalizar o pedido. <a href='views/index.php'>Voltar</a>");
 }
 
-if (empty($_SESSION['carrinho'])) {
-    die("Seu carrinho está vazio! <a href='views/index.php'>Voltar</a>");
-}
-
 $id_usuario = (int) $_SESSION['usuario_id'];
 
-// Busca dados do usuário na tabela 'usuarios'
-$stmtUser = $conn->prepare("SELECT nome_completo, email FROM usuarios WHERE id_usuario = :id");
+// =====================================================
+// IDENTIFICA A MODALIDADE DA COMPRA
+// =====================================================
+
+$compraDireta = isset($_GET['direto']) && $_GET['direto'] === '1';
+
+$itensCompra = [];
+$valor_total = 0;
+
+if ($compraDireta) {
+    $chavePedido = 'id_pedido_direto_atual';
+} else {
+    $chavePedido = 'id_pedido_atual';
+}
+
+$chaveContexto = $chavePedido . '_contexto';
+
+// =====================================================
+// BUSCA USUÁRIO
+// =====================================================
+
+$stmtUser = $conn->prepare(
+    "SELECT nome_completo, email
+     FROM usuarios
+     WHERE id_usuario = :id"
+);
+
 $stmtUser->execute([':id' => $id_usuario]);
+
 $usuario = $stmtUser->fetch(PDO::FETCH_ASSOC);
 
 if (!$usuario) {
     die("Usuário não encontrado.");
 }
 
-// 1. Calcula SEMPRE o valor total real com base nos itens que estão AGORA no carrinho
-$valor_total = 0;
-$stmtProd = $conn->prepare("SELECT preco FROM produtos WHERE id_produto = :id");
+// =====================================================
+// BUSCA PRODUTOS NO BANCO
+// =====================================================
 
-foreach ($_SESSION['carrinho'] as $id_produto => $qtd) {
-    $stmtProd->execute([':id' => (int)$id_produto]);
-    $prod = $stmtProd->fetch(PDO::FETCH_ASSOC);
+$stmtProd = $conn->prepare(
+    "SELECT id_produto, nome, preco, estoque
+     FROM produtos
+     WHERE id_produto = :id"
+);
 
-    if ($prod && $qtd > 0) {
-        $valor_total += (float)$prod['preco'] * (int)$qtd;
+// =====================================================
+// COMPRA DIRETA
+// =====================================================
+
+if ($compraDireta) {
+
+    $id_produto = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
+    $qtd = filter_input(INPUT_GET, 'qtd', FILTER_VALIDATE_INT);
+
+    if (!$id_produto || !$qtd || $qtd < 1) {
+        die("Produto ou quantidade inválida.");
+    }
+
+    $stmtProd->execute([':id' => $id_produto]);
+
+    $produto = $stmtProd->fetch(PDO::FETCH_ASSOC);
+
+    if (!$produto) {
+        die("Produto não encontrado.");
+    }
+
+    if ($qtd > (int) $produto['estoque']) {
+        die("Estoque insuficiente.");
+    }
+
+    $preco = (float) $produto['preco'];
+
+    $itensCompra[$id_produto] = [
+        'quantidade' => $qtd,
+        'preco' => $preco
+    ];
+
+    $valor_total = $preco * $qtd;
+
+// =====================================================
+// COMPRA PELO CARRINHO
+// =====================================================
+
+} else {
+
+    if (empty($_SESSION['carrinho'])) {
+        die("Seu carrinho está vazio! <a href='views/index.php'>Voltar</a>");
+    }
+
+    foreach ($_SESSION['carrinho'] as $id_produto => $qtd) {
+
+        $id_produto = (int) $id_produto;
+        $qtd = (int) $qtd;
+
+        if ($id_produto <= 0 || $qtd <= 0) {
+            continue;
+        }
+
+        $stmtProd->execute([':id' => $id_produto]);
+
+        $produto = $stmtProd->fetch(PDO::FETCH_ASSOC);
+
+        if (!$produto) {
+            continue;
+        }
+
+        if ($qtd > (int) $produto['estoque']) {
+            die(
+                "Estoque insuficiente para o produto: " .
+                htmlspecialchars($produto['nome'])
+            );
+        }
+
+        $preco = (float) $produto['preco'];
+
+        $itensCompra[$id_produto] = [
+            'quantidade' => $qtd,
+            'preco' => $preco
+        ];
+
+        $valor_total += $preco * $qtd;
     }
 }
 
-if ($valor_total <= 0) {
-    die("Nenhum produto válido no carrinho.");
+$valor_total = round($valor_total, 2);
+
+if (empty($itensCompra) || $valor_total <= 0) {
+    die("Nenhum produto válido para finalizar a compra.");
 }
 
-// 2. Verifica se já existe um pedido pendente na sessão para não duplicar no F5
-$id_pedido = $_SESSION['id_pedido_atual'] ?? null;
+// =====================================================
+// IDENTIFICA OS ITENS DA COMPRA
+// =====================================================
+
+$contextoCompra = md5(json_encode($itensCompra));
+
+$id_pedido = $_SESSION[$chavePedido] ?? null;
+
+// Se os produtos ou quantidades mudaram, cria outro pedido
+if (
+    isset($_SESSION[$chaveContexto]) &&
+    $_SESSION[$chaveContexto] !== $contextoCompra
+) {
+    $id_pedido = null;
+}
+
+// =====================================================
+// VERIFICA PEDIDO PENDENTE
+// =====================================================
 
 if ($id_pedido) {
-    // Confirma se esse pedido ainda está 'pendente' no banco
-    $stmtCheck = $conn->prepare("SELECT status_pagamento FROM pedidos WHERE id_pedidos = :id");
-    $stmtCheck->execute([':id' => $id_pedido]);
+
+    $stmtCheck = $conn->prepare(
+        "SELECT status_pagamento
+         FROM pedidos
+         WHERE id_pedidos = :id
+           AND id_login = :usuario"
+    );
+
+    $stmtCheck->execute([
+        ':id' => $id_pedido,
+        ':usuario' => $id_usuario
+    ]);
+
     $pedExistente = $stmtCheck->fetch(PDO::FETCH_ASSOC);
 
-    if ($pedExistente && $pedExistente['status_pagamento'] === 'pendente') {
-        // Atualiza o valor caso o aluno tenha voltado ao carrinho e alterado algo
-        $stmtAtualizaValor = $conn->prepare("UPDATE pedidos SET valor_subtotal = :sub, valor_total = :tot WHERE id_pedidos = :id");
-        $stmtAtualizaValor->execute([
-            ':sub' => $valor_total,
-            ':tot' => $valor_total,
-            ':id'  => $id_pedido
-        ]);
-    } else {
-        // Se já foi pago ou não existe, força a criação de um novo pedido
+    if (
+        !$pedExistente ||
+        $pedExistente['status_pagamento'] !== 'pendente'
+    ) {
         $id_pedido = null;
     }
 }
 
-// 3. Cria um novo pedido apenas se não houver um pendente ativo
+// =====================================================
+// CRIA PEDIDO E REGISTRA ITENS
+// =====================================================
+
 if (!$id_pedido) {
+
     try {
-        $sql = "INSERT INTO pedidos (id_login, data_pedido, status_pedido, valor_subtotal, valor_total, forma_pagamento, status_pagamento) 
-                VALUES (:id_login, NOW(), 'Aguardando Pagamento', :subtotal, :total, 'Pix', 'pendente')";
-        
+
+        $conn->beginTransaction();
+
+        $sql = "INSERT INTO pedidos
+                (
+                    id_login,
+                    data_pedido,
+                    status_pedido,
+                    valor_subtotal,
+                    valor_total,
+                    forma_pagamento,
+                    status_pagamento
+                )
+                VALUES
+                (
+                    :id_login,
+                    NOW(),
+                    'Aguardando Pagamento',
+                    :subtotal,
+                    :total,
+                    'Pix',
+                    'pendente'
+                )";
+
         $stmtPed = $conn->prepare($sql);
+
         $stmtPed->execute([
             ':id_login' => $id_usuario,
             ':subtotal' => $valor_total,
-            ':total'    => $valor_total
+            ':total' => $valor_total
         ]);
-        
+
         $id_pedido = $conn->lastInsertId();
-        $_SESSION['id_pedido_atual'] = $id_pedido;
+
+        // Registra os produtos do pedido
+        $stmtItem = $conn->prepare(
+            "INSERT INTO itens_pedidos
+            (
+                ID_pedido,
+                ID_produto,
+                Quantidade,
+                Preco_Unit,
+                Subtotal
+            )
+            VALUES
+            (
+                :pedido,
+                :produto,
+                :quantidade,
+                :preco,
+                :subtotal
+            )"
+        );
+
+        foreach ($itensCompra as $id_produto => $item) {
+
+            $subtotal = round(
+                $item['preco'] * $item['quantidade'],
+                2
+            );
+
+            $stmtItem->execute([
+                ':pedido' => $id_pedido,
+                ':produto' => $id_produto,
+                ':quantidade' => $item['quantidade'],
+                ':preco' => $item['preco'],
+                ':subtotal' => $subtotal
+            ]);
+        }
+
+        $conn->commit();
+
+        $_SESSION[$chavePedido] = $id_pedido;
+        $_SESSION[$chaveContexto] = $contextoCompra;
+
     } catch (Exception $e) {
+
+        if ($conn->inTransaction()) {
+            $conn->rollBack();
+        }
+
         die("Erro ao registrar pedido: " . $e->getMessage());
     }
+
+} else {
+
+    // Atualiza somente o valor do pedido pendente existente
+    $stmtAtualizaValor = $conn->prepare(
+        "UPDATE pedidos
+         SET valor_subtotal = :sub,
+             valor_total = :tot
+         WHERE id_pedidos = :id
+           AND id_login = :usuario"
+    );
+
+    $stmtAtualizaValor->execute([
+        ':sub' => $valor_total,
+        ':tot' => $valor_total,
+        ':id' => $id_pedido,
+        ':usuario' => $id_usuario
+    ]);
 }
 
-// 4. Gera o pagamento Pix no Mercado Pago com o $valor_total atualizado
-$cpf_pagador = preg_replace('/\D/', '', $_POST['cpf'] ?? '49269081826');
+// =====================================================
+// GERA PAGAMENTO PIX
+// =====================================================
+
+$cpf_pagador = preg_replace(
+    '/\D/',
+    '',
+    $_POST['cpf'] ?? '49269081826'
+);
+
 $idempotency_key = uniqid('pix_' . $id_pedido . '_', true);
+
 $partes_nome = explode(' ', trim($usuario['nome_completo']));
 $primeiro_nome = $partes_nome[0];
 
@@ -95,8 +320,10 @@ $dados_pagamento = [
     "transaction_amount" => round($valor_total, 2),
     "description" => "Pedido #" . $id_pedido . " - Cantina Conrado",
     "payment_method_id" => "pix",
-    // Quando ligar o ngrok, tire o // da linha abaixo e coloque o seu link HTTPS:
-    // "notification_url" => "https://ngrok-free.app",
+
+    // Quando ligar o ngrok, coloque seu link HTTPS:
+    // "notification_url" => "https://seu-link-ngrok",
+
     "payer" => [
         "email" => $usuario['email'],
         "first_name" => $primeiro_nome,
@@ -109,13 +336,18 @@ $dados_pagamento = [
 
 $opcoes = [
     'http' => [
-        'method'  => 'POST',
-        'header'  => "Content-Type: application/json\r\n" .
-                     "Authorization: Bearer " . $access_token . "\r\n" .
-                     "X-Idempotency-Key: " . $idempotency_key . "\r\n",
+        'method' => 'POST',
+
+        'header' =>
+            "Content-Type: application/json\r\n" .
+            "Authorization: Bearer " . $access_token . "\r\n" .
+            "X-Idempotency-Key: " . $idempotency_key . "\r\n",
+
         'content' => json_encode($dados_pagamento),
+
         'ignore_errors' => true
     ],
+
     'ssl' => [
         'verify_peer' => false,
         'verify_peer_name' => false
@@ -123,73 +355,197 @@ $opcoes = [
 ];
 
 $contexto = stream_context_create($opcoes);
-$url_api = 'https://api.' . 'mercadopago.com' . '/v1/payments';
-$response = file_get_contents($url_api, false, $contexto);
+
+$url_api = 'https://api.mercadopago.com/v1/payments';
+
+$response = file_get_contents(
+    $url_api,
+    false,
+    $contexto
+);
+
+if ($response === false) {
+    die("Não foi possível conectar ao Mercado Pago.");
+}
+
 $resultado = json_decode($response, true);
 
-if (isset($resultado['point_of_interaction']['transaction_data'])) {
-    $id_pagamento_mp = (string) $resultado['id'];
-    $qr_code_copia_cola = $resultado['point_of_interaction']['transaction_data']['qr_code'];
-    $qr_code_base64 = $resultado['point_of_interaction']['transaction_data']['qr_code_base64'];
+// =====================================================
+// RETORNO DO MERCADO PAGO
+// =====================================================
 
-    $stmtUpd = $conn->prepare("UPDATE pedidos SET `observaçao` = :obs WHERE id_pedidos = :id_pedido");
+if (
+    isset($resultado['point_of_interaction']['transaction_data'])
+) {
+
+    $id_pagamento_mp = (string) $resultado['id'];
+
+    $qr_code_copia_cola =
+        $resultado['point_of_interaction']['transaction_data']['qr_code'];
+
+    $qr_code_base64 =
+        $resultado['point_of_interaction']['transaction_data']['qr_code_base64'];
+
+    // Salva identificação do pagamento
+    $stmtUpd = $conn->prepare(
+        "UPDATE pedidos
+         SET `observaçao` = :obs
+         WHERE id_pedidos = :id_pedido"
+    );
+
     $stmtUpd->execute([
-        ':obs'       => 'MP_ID:' . $id_pagamento_mp,
+        ':obs' => 'MP_ID:' . $id_pagamento_mp,
         ':id_pedido' => $id_pedido
     ]);
+
     ?>
+
     <!DOCTYPE html>
     <html lang="pt-BR">
+
     <head>
         <meta charset="UTF-8">
-        <title>Pagamento Pix - Pedido #<?= $id_pedido ?></title>
+
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+        <title>Pagamento Pix - Pedido #<?= htmlspecialchars((string)$id_pedido) ?></title>
+
         <style>
-            body { font-family: Arial, sans-serif; text-align: center; padding: 30px; background: #f8f9fa; }
-            .card { background: #fff; max-width: 420px; margin: auto; padding: 25px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
-            textarea { width: 100%; margin-top: 10px; padding: 8px; font-size: 12px; }
-            button { margin-top: 10px; padding: 10px 20px; background: #009ee3; color: #fff; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; }
-            #status-msg { margin-top: 15px; font-weight: bold; color: #d97706; }
+            body {
+                font-family: Arial, sans-serif;
+                text-align: center;
+                padding: 30px;
+                background: #f8f9fa;
+            }
+
+            .card {
+                background: #fff;
+                max-width: 420px;
+                margin: auto;
+                padding: 25px;
+                border-radius: 10px;
+                box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            }
+
+            textarea {
+                width: 100%;
+                margin-top: 10px;
+                padding: 8px;
+                font-size: 12px;
+                box-sizing: border-box;
+            }
+
+            button {
+                margin-top: 10px;
+                padding: 10px 20px;
+                background: #009ee3;
+                color: #fff;
+                border: none;
+                border-radius: 5px;
+                cursor: pointer;
+                font-weight: bold;
+            }
+
+            #status-msg {
+                margin-top: 15px;
+                font-weight: bold;
+                color: #d97706;
+            }
         </style>
     </head>
+
     <body>
+
         <div class="card">
-            <h2>Pedido #<?= $id_pedido ?></h2>
-            <p>Total a pagar: <strong>R$ <?= number_format($valor_total, 2, ',', '.') ?></strong></p>
-            <img src="data:image/png;base64,<?= $qr_code_base64 ?>" alt="QR Code Pix" style="width:240px;"/><br>
-            <label><strong>Pix Copia e Cola:</strong></label>
-            <textarea id="pix-code" rows="4" readonly><?= $qr_code_copia_cola ?></textarea>
-            <button onclick="copiarPix()">Copiar Código Pix</button>
-            <div id="status-msg">Aguardando confirmação do pagamento...</div>
+
+            <h2>Pedido #<?= htmlspecialchars((string)$id_pedido) ?></h2>
+
+            <p>
+                Total a pagar:
+                <strong>
+                    R$ <?= number_format($valor_total, 2, ',', '.') ?>
+                </strong>
+            </p>
+
+            <img
+                src="data:image/png;base64,<?= htmlspecialchars($qr_code_base64) ?>"
+                alt="QR Code Pix"
+                style="width:240px;"
+            />
+
+            <br>
+
+            <label>
+                <strong>Pix Copia e Cola:</strong>
+            </label>
+
+            <textarea id="pix-code" rows="4" readonly><?= htmlspecialchars($qr_code_copia_cola) ?></textarea>
+
+            <button onclick="copiarPix()">
+                Copiar Código Pix
+            </button>
+
+            <div id="status-msg">
+                Aguardando confirmação do pagamento...
+            </div>
+
         </div>
 
         <script>
             function copiarPix() {
+
                 const textarea = document.getElementById('pix-code');
+
                 textarea.select();
+
                 document.execCommand('copy');
+
                 alert('Código Pix copiado!');
             }
 
             setInterval(() => {
-                fetch('verificar_status.php?id_pedido=<?= $id_pedido ?>')
+
+                fetch('verificar_status.php?id_pedido=<?= urlencode((string)$id_pedido) ?>')
+
                     .then(res => res.json())
+
                     .then(data => {
+
                         if (data.status === 'pago') {
+
                             document.getElementById('status-msg').style.color = 'green';
-                            document.getElementById('status-msg').innerText = 'Pagamento aprovado! Redirecionando...';
+
+                            document.getElementById('status-msg').innerText =
+                                'Pagamento aprovado! Redirecionando...';
+
                             setTimeout(() => {
-                                window.location.href = 'views/index.php?pagamento=sucesso';
+
+                                window.location.href =
+                                    'views/index.php?pagamento=sucesso';
+
                             }, 2000);
                         }
+
+                    })
+
+                    .catch(error => {
+                        console.error('Erro ao verificar pagamento:', error);
                     });
+
             }, 5000);
         </script>
+
     </body>
     </html>
+
     <?php
+
 } else {
+
     echo "<h4>Erro ao gerar Pix no Mercado Pago:</h4><pre>";
+
     print_r($resultado);
+
     echo "</pre>";
 }
 ?>

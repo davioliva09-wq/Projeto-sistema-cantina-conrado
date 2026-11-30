@@ -4,21 +4,12 @@ ini_set('display_startup_errors', 1);
 error_reporting(E_ALL); 
 
 require_once '../routes/conexao.php'; 
-require_once '../models/produtos.php'; 
+// Lembre-se de conferir se o nome do arquivo na pasta models é usuario.php ou usuarios.php
+require_once '../models/usuario.php'; 
 
-$produtoService = new Produto($conn); 
-$termoPesquisa = isset($_GET['q']) ? $_GET['q'] : ''; 
-$produtos = $produtoService->buscaProdNome($termoPesquisa); 
-
-// Filtra produtos que tenham estoque > 0 e (caso a coluna disponivel exista e seja usada) não estejam marcados como indisponíveis 
-$produtosDisponiveis = array_filter($produtos, function($item) { 
-    $temEstoque = isset($item['estoque']) && (int)$item['estoque'] > 0; 
-    
-    // Aceita se 'disponivel' não estiver definido, se for 1/true, ou se for a string 'disponivel' 
-    $estaDisponivel = !isset($item['disponivel']) || $item['disponivel'] == 1 || $item['disponivel'] === true || $item['disponivel'] === 'disponivel'; 
-    
-    return $temEstoque && $estaDisponivel; 
-});
+$usuarioService = new UsuarioComum($conn); 
+$termoPesquisa = isset($_GET['campo-busca']) ? trim($_GET['campo-busca']) : ''; 
+$usuarios = $usuarioService->buscaUsuario($termoPesquisa); 
 ?>
 <!DOCTYPE html> 
 <html lang="pt-br"> 
@@ -69,11 +60,11 @@ $produtosDisponiveis = array_filter($produtos, function($item) {
                     <?php else: ?> 
                         <?php foreach ($usuarios as $user): ?> 
                             <tr> 
-                                <td><?php echo htmlspecialchars($user['id'] ?? ''); ?></td> 
-                                <td><?php echo htmlspecialchars($user['nome'] ?? ''); ?></td> 
+                                <td><?php echo htmlspecialchars($user['id_usuario'] ?? ''); ?></td> 
+                                <td><?php echo htmlspecialchars($user['nome_completo'] ?? ''); ?></td> 
                                 <td><?php echo htmlspecialchars($user['email'] ?? ''); ?></td> 
                                 <td><?php echo htmlspecialchars($user['telefone'] ?? ''); ?></td> 
-                                <td><?php echo htmlspecialchars($user['status'] ?? ''); ?></td> 
+                                <td><?php echo htmlspecialchars($user['status'] ?? ($user['cargo'] ?? 'Ativo')); ?></td> 
                             </tr> 
                         <?php endforeach; ?> 
                     <?php endif; ?> 

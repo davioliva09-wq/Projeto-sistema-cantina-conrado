@@ -29,20 +29,11 @@ $validarData = static function ($data) {
 };
 
 $moeda = static function ($valor) {
-    return 'R$ ' . number_format(
-        (float) $valor,
-        2,
-        ',',
-        '.'
-    );
+    return 'R$ ' . number_format((float) $valor, 2, ',', '.');
 };
 
 $escapar = static function ($valor) {
-    return htmlspecialchars(
-        (string) $valor,
-        ENT_QUOTES,
-        'UTF-8'
-    );
+    return htmlspecialchars((string) $valor, ENT_QUOTES, 'UTF-8');
 };
 
 // =========================================================
@@ -60,7 +51,6 @@ if (!$validarData($data_fim)) {
     $data_fim = date('Y-m-t');
 }
 
-// Se a data inicial for maior que a final, inverter
 if ($data_inicio > $data_fim) {
     [$data_inicio, $data_fim] = [$data_fim, $data_inicio];
 }
@@ -69,53 +59,41 @@ if ($data_inicio > $data_fim) {
 // CONSULTAS AO BANCO
 // =========================================================
 
-$resumo = $pedidosObj->obterResumoVendas(
-    $data_inicio,
-    $data_fim
-);
+$resumo = $pedidosObj->obterResumoVendas($data_inicio, $data_fim);
 
 $produtos = $pedidosObj->obterProdutosMaisVendidos(
     $data_inicio,
     $data_fim
 );
 
-// Garantir valores padrão
+$produtos = is_array($produtos) ? $produtos : [];
+
 $total_pedidos = (int) ($resumo['total_pedidos'] ?? 0);
 $total_vendido = (float) ($resumo['total_vendido'] ?? 0);
 
-$produtos = is_array($produtos) ? $produtos : [];
-
 // =========================================================
-// CÁLCULOS DOS INDICADORES
+// INDICADORES
 // =========================================================
 
-$total_itens_vendidos = 0;
-
-foreach ($produtos as $produto) {
-    $total_itens_vendidos += (int) ($produto['qtd_vendida'] ?? 0);
-}
+$total_itens_vendidos = (int) ($resumo['total_itens'] ?? 0);
 
 $total_produtos = count($produtos);
 
-$mais_vendido = 'Nenhum produto';
-
-if (!empty($produtos)) {
-    $mais_vendido = $produtos[0]['nome'] ?? 'Nenhum produto';
-}
+$mais_vendido = !empty($produtos)
+    ? ($produtos[0]['nome_produto'] ?? 'Nenhum produto')
+    : 'Nenhum produto';
 
 $maior_qtd = 0;
 
 if (!empty($produtos)) {
-    $maior_qtd = max(
-        array_map(
-            fn($produto) => (int) ($produto['qtd_vendida'] ?? 0),
-            $produtos
-        )
-    );
+    $maior_qtd = max(array_map(
+        fn($produto) => (int) ($produto['qtd_vendida'] ?? 0),
+        $produtos
+    ));
 }
 
 // =========================================================
-// CONFIGURAÇÕES DO GRÁFICO
+// GRÁFICO
 // =========================================================
 
 $cores = [
@@ -127,10 +105,6 @@ $cores = [
 ];
 
 $produtos_grafico = array_slice($produtos, 0, 5);
-
-// =========================================================
-// FORMATAÇÃO
-// =========================================================
 
 $texto_periodo =
     date('d/m/Y', strtotime($data_inicio)) .
@@ -148,222 +122,192 @@ $texto_periodo =
 
     <title>Relatórios de Vendas</title>
 
+    <link rel="stylesheet" href="css/style.css">
+
     <style>
-        * {
+        main {
+            flex: 1;
+            display: block;
+            justify-content: initial;
+            padding: 30px 40px;
+        }
+
+        main h1 {
             margin: 0;
-            padding: 0;
+            font-size: 1.8rem;
+            color: #222;
+        }
+
+        main h2 {
+            margin: 0 0 15px;
+            font-size: 1.1rem;
+            color: #222;
+        }
+
+        main p {
+            color: #777;
+        }
+
+        main section {
+            margin-bottom: 30px;
+            background-color: #fff;
+            width: 100%;
+            max-width: none;
             box-sizing: border-box;
         }
 
-        body {
-            font-family: Arial, Helvetica, sans-serif;
-            background: #f4f6fa;
-            color: #1e293b;
-        }
+        /* FILTROS */
 
-        .container {
-            width: 92%;
-            max-width: 1400px;
-            margin: 35px auto;
-        }
-
-        .cabecalho {
+        .filtros {
             display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
             gap: 15px;
-            margin-bottom: 30px;
-        }
-
-        .cabecalho h1 {
-            font-size: 28px;
-            margin-bottom: 7px;
-        }
-
-        .cabecalho p {
-            color: #64748b;
-            font-size: 14px;
-        }
-
-        .periodo {
-            background: #e0e7ff;
-            color: #4338ca;
-            padding: 10px 16px;
-            border-radius: 8px;
-            font-size: 13px;
-            font-weight: bold;
-        }
-
-        /* FILTRO */
-
-        .filtro {
-            background: white;
-            padding: 22px;
-            border-radius: 12px;
-            margin-bottom: 25px;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-        }
-
-        .filtro h2 {
-            font-size: 17px;
-            margin-bottom: 16px;
-        }
-
-        .filtro-form {
-            display: flex;
+            flex-wrap: wrap;
             align-items: end;
-            flex-wrap: wrap;
-            gap: 15px;
         }
 
-        .campo {
+        .filtros div {
             display: flex;
             flex-direction: column;
-            gap: 7px;
         }
 
-        .campo label {
-            font-size: 13px;
-            font-weight: bold;
-            color: #475569;
+        .filtros label {
+            margin-bottom: 5px;
+            font-size: 0.85rem;
+            color: #555;
         }
 
-        .campo input {
-            padding: 11px;
-            border: 1px solid #cbd5e1;
-            border-radius: 7px;
-            font-size: 14px;
+        .filtros input {
+            height: 38px;
+            padding: 0 12px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            box-sizing: border-box;
         }
 
-        .btn {
-            padding: 12px 20px;
+        .filtros button {
+            height: 38px;
+            padding: 0 20px;
             border: none;
-            border-radius: 7px;
-            background: #4f46e5;
-            color: white;
+            border-radius: 6px;
+            background-color: var(--laranja);
+            color: #040227;
             font-weight: bold;
             cursor: pointer;
-            text-decoration: none;
-            font-size: 13px;
         }
 
-        .btn:hover {
-            background: #4338ca;
+        .filtros button:hover {
+            background-color: #e09304;
         }
 
         .btn-limpar {
-            background: #64748b;
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            height: 38px;
+            padding: 0 16px;
+            border-radius: 6px;
+            background: #f2f2f2;
+            color: #555;
+            text-decoration: none;
+            font-size: 0.85rem;
+            font-weight: 600;
+            box-sizing: border-box;
         }
 
         .btn-limpar:hover {
-            background: #475569;
+            background: #e5e5e5;
         }
 
-        /* CARDS */
+        /* PAINEL */
 
-        .cards {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 18px;
-            margin-bottom: 25px;
-        }
-
-        .card {
-            background: white;
-            padding: 22px;
+        .painel {
+            background-color: #fff;
+            border: 1.5px solid #eee;
             border-radius: 12px;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-            min-width: 0;
+            padding: 20px 25px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
         }
 
-        .card-titulo {
-            color: #64748b;
-            font-size: 13px;
-            margin-bottom: 13px;
+        .painel-topo {
+            display: flex;
+            justify-content: space-between;
+            align-items: start;
+            gap: 15px;
+            flex-wrap: wrap;
+            margin-bottom: 10px;
         }
 
-        .card-valor {
-            font-size: 25px;
-            font-weight: bold;
-            color: #1e293b;
-            overflow-wrap: anywhere;
+        .painel-topo h2 {
+            margin: 0;
         }
 
-        .card-descricao {
-            color: #94a3b8;
-            font-size: 12px;
-            margin-top: 9px;
+        .subtitulo {
+            margin: 5px 0 0;
+            font-size: 0.85rem;
+            color: #888;
         }
 
-        .card-icone {
-            font-size: 22px;
-            margin-bottom: 12px;
+        .badge-periodo {
+            background-color: #f2f2f2;
+            color: #555;
+            padding: 6px 16px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            white-space: nowrap;
         }
 
-        /* CONTEÚDO */
+        /* ÁREA DE CONTEÚDO */
 
         .conteudo {
             display: grid;
-            grid-template-columns: 1.2fr 0.8fr;
+            grid-template-columns: 1.5fr 1fr;
             gap: 20px;
-            margin-bottom: 25px;
+            align-items: start;
         }
 
-        .painel {
-            background: white;
-            padding: 24px;
-            border-radius: 12px;
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-            min-width: 0;
-        }
-
-        .painel h2 {
-            font-size: 18px;
-            margin-bottom: 8px;
-        }
-
-        .painel-subtitulo {
-            font-size: 13px;
-            color: #94a3b8;
-            margin-bottom: 25px;
-        }
-
-        /* GRÁFICO */
+        /* GRÁFICO HORIZONTAL */
 
         .grafico {
             display: flex;
             flex-direction: column;
-            gap: 19px;
+            gap: 22px;
+            padding: 20px 5px 5px;
+            width: 100%;
+            box-sizing: border-box;
         }
 
         .barra-item {
             display: flex;
             flex-direction: column;
             gap: 8px;
+            width: 100%;
         }
 
         .barra-info {
             display: flex;
             justify-content: space-between;
+            align-items: center;
             gap: 10px;
-            font-size: 13px;
         }
 
         .barra-nome {
-            font-weight: bold;
-            color: #334155;
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: #333;
             overflow-wrap: anywhere;
         }
 
         .barra-quantidade {
-            color: #64748b;
+            font-size: 0.8rem;
+            color: #777;
             white-space: nowrap;
         }
 
         .barra-fundo {
-            height: 11px;
-            background: #e2e8f0;
+            width: 100%;
+            height: 13px;
+            background-color: #f0f0f0;
             border-radius: 20px;
             overflow: hidden;
         }
@@ -371,15 +315,78 @@ $texto_periodo =
         .barra-preenchida {
             height: 100%;
             border-radius: 20px;
-            transition: width 0.4s ease;
+            transition: width 0.3s ease;
         }
 
         /* RESUMO */
 
+        .cards-resumo {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+        }
+
+        .stat-card {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            background-color: #fff;
+            border: 1.5px solid #eee;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+            min-width: 0;
+        }
+
+        .stat-card .icone {
+            width: 50px;
+            height: 50px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.4rem;
+            color: #fff;
+            flex-shrink: 0;
+        }
+
+        .stat-card .valor {
+            margin: 0;
+            font-size: 1.4rem;
+            font-weight: bold;
+            color: #222;
+            overflow-wrap: anywhere;
+        }
+
+        .stat-card .rotulo {
+            margin: 2px 0 0;
+            font-size: 0.85rem;
+            color: #888;
+        }
+
+        .stat-card.laranja .icone {
+            background-color: var(--laranja);
+        }
+
+        .stat-card.verde .icone {
+            background-color: var(--verde);
+        }
+
+        .stat-card.azul .icone {
+            background-color: var(--azul);
+        }
+
+        .stat-card.vermelho .icone {
+            background-color: var(--vermelho);
+        }
+
+        /* RESUMO RÁPIDO */
+
         .resumo-lista {
             display: flex;
             flex-direction: column;
-            gap: 18px;
+            gap: 0;
+            margin-top: 15px;
         }
 
         .resumo-item {
@@ -387,8 +394,8 @@ $texto_periodo =
             justify-content: space-between;
             align-items: center;
             gap: 12px;
-            padding-bottom: 15px;
-            border-bottom: 1px solid #e2e8f0;
+            padding: 13px 0;
+            border-bottom: 1px solid #f0f0f0;
         }
 
         .resumo-item:last-child {
@@ -396,12 +403,14 @@ $texto_periodo =
         }
 
         .resumo-label {
-            color: #64748b;
-            font-size: 13px;
+            font-size: 0.85rem;
+            color: #777;
         }
 
         .resumo-valor {
+            font-size: 0.9rem;
             font-weight: bold;
+            color: #333;
             text-align: right;
             overflow-wrap: anywhere;
         }
@@ -409,30 +418,32 @@ $texto_periodo =
         /* TABELA */
 
         .tabela-container {
-            overflow-x: auto;
+            padding: 0;
+            overflow: hidden;
         }
 
-        table {
+        .tabela-container table {
             width: 100%;
             border-collapse: collapse;
-            min-width: 550px;
         }
 
-        th {
+        .tabela-container th,
+        .tabela-container td {
+            padding: 12px 15px;
             text-align: left;
-            color: #64748b;
-            font-size: 12px;
-            padding: 15px 12px;
-            background: #f8fafc;
+            font-size: 0.9rem;
+            color: #333;
+            border-bottom: 1px solid #f2f2f2;
         }
 
-        td {
-            padding: 16px 12px;
-            border-bottom: 1px solid #e2e8f0;
-            font-size: 13px;
+        .tabela-container th {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            color: #999;
+            border-bottom: 2px solid #eee;
         }
 
-        tr:last-child td {
+        .tabela-container tr:last-child td {
             border-bottom: none;
         }
 
@@ -455,52 +466,212 @@ $texto_periodo =
             font-size: 14px;
         }
 
-        .rodape {
-            text-align: center;
-            color: #94a3b8;
-            font-size: 12px;
-            margin: 25px 0;
-        }
+        /* RESPONSIVIDADE */
 
-        @media (max-width: 1000px) {
-            .cards {
-                grid-template-columns: repeat(2, 1fr);
+        @media screen and (max-width: 768px) {
+            main {
+                width: 100%;
+                box-sizing: border-box;
+                padding: 20px 15px;
+            }
+
+            main > div:first-child h1 {
+                font-size: 1.5rem !important;
+                line-height: 1.25;
+            }
+
+            main > div:first-child p {
+                font-size: 0.9rem;
+                line-height: 1.4;
+            }
+
+            main section {
+                width: 100%;
+                margin-bottom: 20px;
+            }
+
+            .filtros {
+                width: 100%;
+                flex-direction: column;
+                align-items: stretch;
+                gap: 12px;
+            }
+
+            .filtros div {
+                width: 100%;
+            }
+
+            .filtros input {
+                width: 100%;
+                height: 42px;
+                font-size: 16px;
+            }
+
+            .filtros button,
+            .btn-limpar {
+                width: 100%;
+                height: 42px;
+                margin-top: 2px;
+            }
+
+            .painel {
+                width: 100%;
+                box-sizing: border-box;
+                padding: 15px;
+            }
+
+            .painel-topo {
+                width: 100%;
+                gap: 8px;
+            }
+
+            .painel-topo h2 {
+                font-size: 1.05rem;
+            }
+
+            .subtitulo {
+                font-size: 0.8rem;
+                line-height: 1.4;
+            }
+
+            .badge-periodo {
+                font-size: 0.75rem;
+                padding: 5px 12px;
             }
 
             .conteudo {
                 grid-template-columns: 1fr;
+                gap: 0;
+            }
+
+            .grafico {
+                gap: 20px;
+                padding: 15px 5px;
+            }
+
+            .cards-resumo {
+                grid-template-columns: 1fr 1fr;
+                gap: 10px;
+            }
+
+            .stat-card {
+                min-width: 0;
+                padding: 12px;
+                gap: 10px;
+            }
+
+            .stat-card .icone {
+                width: 38px;
+                height: 38px;
+                font-size: 1rem;
+            }
+
+            .stat-card .valor {
+                font-size: 1rem;
+            }
+
+            .stat-card .rotulo {
+                font-size: 0.75rem;
+                line-height: 1.25;
+            }
+
+            .tabela-container {
+                width: 100%;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+            }
+
+            .tabela-container table {
+                min-width: 380px;
+            }
+
+            .tabela-container th,
+            .tabela-container td {
+                padding: 10px 8px;
+                font-size: 0.8rem;
             }
         }
 
-        @media (max-width: 600px) {
-            .container {
-                width: 94%;
-                margin: 20px auto;
+        @media screen and (max-width: 480px) {
+            main {
+                padding: 15px 10px;
             }
 
-            .cabecalho h1 {
-                font-size: 23px;
+            main > div:first-child h1 {
+                font-size: 1.3rem !important;
             }
 
-            .cards {
+            main > div:first-child p {
+                font-size: 0.82rem;
+            }
+
+            .painel {
+                padding: 12px;
+                border-radius: 10px;
+            }
+
+            .cards-resumo {
                 grid-template-columns: 1fr;
             }
 
-            .filtro-form {
-                flex-direction: column;
-                align-items: stretch;
-            }
-
-            .campo input {
+            .stat-card {
                 width: 100%;
+                box-sizing: border-box;
             }
 
-            .btn {
-                text-align: center;
+            .resumo-item {
+                align-items: flex-start;
             }
 
-            .card-valor {
-                font-size: 23px;
+            .resumo-label,
+            .resumo-valor {
+                font-size: 0.78rem;
+            }
+
+            .tabela-container table {
+                min-width: 350px;
+            }
+
+            .tabela-container th,
+            .tabela-container td {
+                padding: 9px 7px;
+                font-size: 0.75rem;
+            }
+        }
+
+        @media screen and (max-width: 360px) {
+            main {
+                padding: 12px 8px;
+            }
+
+            main > div:first-child h1 {
+                font-size: 1.2rem !important;
+            }
+
+            .painel {
+                padding: 10px;
+            }
+
+            .cards-resumo {
+                gap: 8px;
+            }
+
+            .stat-card {
+                padding: 10px;
+            }
+
+            .stat-card .icone {
+                width: 34px;
+                height: 34px;
+                font-size: 0.9rem;
+            }
+
+            .stat-card .valor {
+                font-size: 0.95rem;
+            }
+
+            .stat-card .rotulo {
+                font-size: 0.7rem;
             }
         }
     </style>
@@ -508,375 +679,324 @@ $texto_periodo =
 
 <body>
 
-<div class="container">
+<?php include 'admin-header.php'; ?>
 
-    <!-- CABEÇALHO -->
+<div id="wrapper">
 
-    <header class="cabecalho">
+    <aside id="sidebar">
 
-        <div>
+        <a href="javascript:void(0)"
+           class="fechar-sidebar"
+           onclick="alternarSidebar()">×</a>
+
+        <nav>
+            <a href="admin-dashboard.php">Dashboard</a>
+            <a href="admin-pedidos.php">Pedidos</a>
+            <a href="admin-estoque.php">Estoque</a>
+            <a href="admin-relatorio.php" class="ativo">Relatórios</a>
+            <a href="admin-usuarios.php">Usuários</a>
+        </nav>
+
+    </aside>
+
+    <main>
+
+        <div style="margin-bottom: 25px;">
             <h1>Relatórios de Vendas</h1>
             <p>Acompanhe o desempenho da cantina.</p>
         </div>
 
-        <div class="periodo">
-            Período: <?= $escapar($texto_periodo) ?>
-        </div>
+        <!-- FILTROS -->
 
-    </header>
+        <section class="painel">
 
-    <!-- FILTRO DE DATAS -->
+            <h2>Filtrar relatório</h2>
 
-    <section class="filtro">
+            <form method="GET" class="filtros">
 
-        <h2>Filtrar relatório</h2>
-
-        <form method="GET" class="filtro-form">
-
-            <div class="campo">
-                <label for="data_inicio">Data inicial</label>
-
-                <input
-                    type="date"
-                    name="data_inicio"
-                    id="data_inicio"
-                    value="<?= $escapar($data_inicio) ?>"
-                    required
-                >
-            </div>
-
-            <div class="campo">
-                <label for="data_fim">Data final</label>
-
-                <input
-                    type="date"
-                    name="data_fim"
-                    id="data_fim"
-                    value="<?= $escapar($data_fim) ?>"
-                    required
-                >
-            </div>
-
-            <button type="submit" class="btn">
-                Aplicar filtro
-            </button>
-
-            <a href="admin-relatorio.php" class="btn btn-limpar">
-                Limpar
-            </a>
-
-        </form>
-
-    </section>
-
-    <!-- INDICADORES -->
-
-    <section class="cards">
-
-        <div class="card">
-
-            <div class="card-icone">💰</div>
-
-            <div class="card-titulo">
-                Faturamento
-            </div>
-
-            <div class="card-valor">
-                <?= $moeda($total_vendido) ?>
-            </div>
-
-            <div class="card-descricao">
-                Total de vendas aprovadas
-            </div>
-
-        </div>
-
-        <div class="card">
-
-            <div class="card-icone">🛒</div>
-
-            <div class="card-titulo">
-                Pedidos aprovados
-            </div>
-
-            <div class="card-valor">
-                <?= number_format($total_pedidos, 0, ',', '.') ?>
-            </div>
-
-            <div class="card-descricao">
-                Pedidos no período selecionado
-            </div>
-
-        </div>
-
-        <div class="card">
-
-            <div class="card-icone">📦</div>
-
-            <div class="card-titulo">
-                Itens vendidos
-            </div>
-
-            <div class="card-valor">
-                <?= number_format($total_itens_vendidos, 0, ',', '.') ?>
-            </div>
-
-            <div class="card-descricao">
-                Soma das quantidades dos produtos
-            </div>
-
-        </div>
-
-        <div class="card">
-
-            <div class="card-icone">🏆</div>
-
-            <div class="card-titulo">
-                Produto mais vendido
-            </div>
-
-            <div class="card-valor">
-                <?= $escapar($mais_vendido) ?>
-            </div>
-
-            <div class="card-descricao">
-                Produto com maior quantidade vendida
-            </div>
-
-        </div>
-
-    </section>
-
-    <!-- GRÁFICO E RESUMO -->
-
-    <section class="conteudo">
-
-        <!-- GRÁFICO -->
-
-        <div class="painel">
-
-            <h2>Produtos mais vendidos</h2>
-
-            <p class="painel-subtitulo">
-                Ranking dos cinco produtos com maior quantidade vendida.
-            </p>
-
-            <?php if (!empty($produtos_grafico)): ?>
-
-                <div class="grafico">
-
-                    <?php foreach ($produtos_grafico as $indice => $produto): ?>
-
-                        <?php
-                        $quantidade = (int) ($produto['qtd_vendida'] ?? 0);
-
-                        $porcentagem = $maior_qtd > 0
-                            ? ($quantidade / $maior_qtd) * 100
-                            : 0;
-
-                        $cor = $cores[$indice % count($cores)];
-                        ?>
-
-                        <div class="barra-item">
-
-                            <div class="barra-info">
-
-                                <span class="barra-nome">
-                                    <?= $escapar($produto['nome'] ?? '') ?>
-                                </span>
-
-                                <span class="barra-quantidade">
-                                    <?= number_format($quantidade, 0, ',', '.') ?>
-                                    vendidos
-                                </span>
-
-                            </div>
-
-                            <div class="barra-fundo">
-
-                                <div
-                                    class="barra-preenchida"
-                                    style="
-                                        width: <?= $porcentagem ?>%;
-                                        background: <?= $cor ?>;
-                                    "
-                                ></div>
-
-                            </div>
-
-                        </div>
-
-                    <?php endforeach; ?>
-
+                <div>
+                    <label for="data_inicio">Data inicial</label>
+                    <input
+                        type="date"
+                        name="data_inicio"
+                        id="data_inicio"
+                        value="<?= $escapar($data_inicio) ?>"
+                        required
+                    >
                 </div>
 
-            <?php else: ?>
-
-                <div class="sem-dados">
-                    Nenhuma venda aprovada neste período.
+                <div>
+                    <label for="data_fim">Data final</label>
+                    <input
+                        type="date"
+                        name="data_fim"
+                        id="data_fim"
+                        value="<?= $escapar($data_fim) ?>"
+                        required
+                    >
                 </div>
 
-            <?php endif; ?>
-
-        </div>
-
-        <!-- RESUMO RÁPIDO -->
-
-        <div class="painel">
-
-            <h2>Resumo rápido</h2>
-
-            <p class="painel-subtitulo">
-                Informações gerais do período selecionado.
-            </p>
-
-            <div class="resumo-lista">
-
-                <div class="resumo-item">
-
-                    <span class="resumo-label">
-                        Faturamento total
-                    </span>
-
-                    <span class="resumo-valor">
-                        <?= $moeda($total_vendido) ?>
-                    </span>
-
+                <div>
+                    <button type="submit">Aplicar filtro</button>
                 </div>
 
-                <div class="resumo-item">
+                <div>
+                    <a href="admin-relatorio.php" class="btn-limpar">
+                        Limpar filtros
+                    </a>
+                </div>
 
-                    <span class="resumo-label">
-                        Pedidos aprovados
-                    </span>
+            </form>
 
-                    <span class="resumo-valor">
+        </section>
+
+        <!-- INDICADORES -->
+
+        <section class="cards-resumo">
+
+            <div class="stat-card laranja">
+                <div class="icone">💰</div>
+                <div>
+                    <p class="rotulo">Faturamento</p>
+                    <p class="valor"><?= $moeda($total_vendido) ?></p>
+                </div>
+            </div>
+
+            <div class="stat-card verde">
+                <div class="icone">🛒</div>
+                <div>
+                    <p class="rotulo">Pedidos aprovados</p>
+                    <p class="valor">
                         <?= number_format($total_pedidos, 0, ',', '.') ?>
-                    </span>
-
+                    </p>
                 </div>
-
-                <div class="resumo-item">
-
-                    <span class="resumo-label">
-                        Quantidade de itens
-                    </span>
-
-                    <span class="resumo-valor">
-                        <?= number_format($total_itens_vendidos, 0, ',', '.') ?>
-                    </span>
-
-                </div>
-
-                <div class="resumo-item">
-
-                    <span class="resumo-label">
-                        Produtos diferentes vendidos
-                    </span>
-
-                    <span class="resumo-valor">
-                        <?= number_format($total_produtos, 0, ',', '.') ?>
-                    </span>
-
-                </div>
-
-                <div class="resumo-item">
-
-                    <span class="resumo-label">
-                        Produto destaque
-                    </span>
-
-                    <span class="resumo-valor">
-                        <?= $escapar($mais_vendido) ?>
-                    </span>
-
-                </div>
-
             </div>
 
-        </div>
+            <div class="stat-card azul">
+                <div class="icone">📦</div>
+                <div>
+                    <p class="rotulo">Itens vendidos</p>
+                    <p class="valor">
+                        <?= number_format($total_itens_vendidos, 0, ',', '.') ?>
+                    </p>
+                </div>
+            </div>
 
-    </section>
+            <div class="stat-card vermelho">
+                <div class="icone">🏆</div>
+                <div>
+                    <p class="rotulo">Produto mais vendido</p>
+                    <p class="valor"><?= $escapar($mais_vendido) ?></p>
+                </div>
+            </div>
 
-    <!-- TABELA DE PRODUTOS -->
+        </section>
 
-    <section class="painel">
+        <!-- GRÁFICO E RESUMO -->
 
-        <h2>Detalhamento de vendas</h2>
+        <section class="conteudo">
 
-        <p class="painel-subtitulo">
-            Quantidade de cada produto vendido no período.
-        </p>
+            <div class="painel">
 
-        <div class="tabela-container">
+                <div class="painel-topo">
+                    <div>
+                        <h2>Produtos mais vendidos</h2>
+                        <p class="subtitulo">
+                            Ranking dos cinco produtos com maior quantidade vendida.
+                        </p>
+                    </div>
 
-            <table>
+                    <span class="badge-periodo">
+                        <?= $escapar($texto_periodo) ?>
+                    </span>
+                </div>
 
-                <thead>
+                <?php if (!empty($produtos_grafico)): ?>
 
-                    <tr>
-                        <th>Posição</th>
-                        <th>Produto</th>
-                        <th>Quantidade vendida</th>
-                    </tr>
+                    <div class="grafico">
 
-                </thead>
+                        <?php foreach ($produtos_grafico as $indice => $produto): ?>
 
-                <tbody>
+                            <?php
+                            $quantidade = (int) ($produto['qtd_vendida'] ?? 0);
 
-                    <?php if (!empty($produtos)): ?>
+                            $porcentagem = $maior_qtd > 0
+                                ? ($quantidade / $maior_qtd) * 100
+                                : 0;
 
-                        <?php foreach ($produtos as $indice => $produto): ?>
+                            $cor = $cores[$indice % count($cores)];
+                            ?>
 
-                            <tr>
+                            <div class="barra-item">
 
-                                <td>
-                                    <span class="posicao">
-                                        <?= $indice + 1 ?>
+                                <div class="barra-info">
+
+                                    <span class="barra-nome">
+                                        <?= $escapar($produto['nome_produto'] ?? 'Produto sem nome') ?>
                                     </span>
-                                </td>
 
-                                <td>
-                                    <strong>
-                                        <?= $escapar($produto['nome'] ?? '') ?>
-                                    </strong>
-                                </td>
+                                    <span class="barra-quantidade">
+                                        <?= number_format($quantidade, 0, ',', '.') ?>
+                                        vendidos
+                                    </span>
 
-                                <td>
-                                    <?= number_format(
-                                        (int) ($produto['qtd_vendida'] ?? 0),
-                                        0,
-                                        ',',
-                                        '.'
-                                    ) ?>
-                                    unidades
-                                </td>
+                                </div>
 
-                            </tr>
+                                <div class="barra-fundo">
+                                    <div
+                                        class="barra-preenchida"
+                                        style="width: <?= $porcentagem ?>%; background: <?= $cor ?>;"
+                                    ></div>
+                                </div>
+
+                            </div>
 
                         <?php endforeach; ?>
 
-                    <?php else: ?>
+                    </div>
 
+                <?php else: ?>
+
+                    <div class="sem-dados">
+                        Nenhuma venda aprovada neste período.
+                    </div>
+
+                <?php endif; ?>
+
+            </div>
+
+            <!-- RESUMO RÁPIDO -->
+
+            <div class="painel">
+
+                <h2>Resumo rápido</h2>
+
+                <p class="subtitulo">
+                    Informações gerais do período selecionado.
+                </p>
+
+                <div class="resumo-lista">
+
+                    <div class="resumo-item">
+                        <span class="resumo-label">Faturamento total</span>
+                        <span class="resumo-valor">
+                            <?= $moeda($total_vendido) ?>
+                        </span>
+                    </div>
+
+                    <div class="resumo-item">
+                        <span class="resumo-label">Pedidos aprovados</span>
+                        <span class="resumo-valor">
+                            <?= number_format($total_pedidos, 0, ',', '.') ?>
+                        </span>
+                    </div>
+
+                    <div class="resumo-item">
+                        <span class="resumo-label">Quantidade de itens</span>
+                        <span class="resumo-valor">
+                            <?= number_format($total_itens_vendidos, 0, ',', '.') ?>
+                        </span>
+                    </div>
+
+                    <div class="resumo-item">
+                        <span class="resumo-label">Produtos diferentes vendidos</span>
+                        <span class="resumo-valor">
+                            <?= number_format($total_produtos, 0, ',', '.') ?>
+                        </span>
+                    </div>
+
+                    <div class="resumo-item">
+                        <span class="resumo-label">Produto destaque</span>
+                        <span class="resumo-valor">
+                            <?= $escapar($mais_vendido) ?>
+                        </span>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- TABELA DE PRODUTOS -->
+
+        <section class="painel">
+
+            <h2>Detalhamento de vendas</h2>
+
+            <p class="subtitulo">
+                Quantidade de cada produto vendido no período.
+            </p>
+
+            <div class="tabela-container">
+
+                <table>
+
+                    <thead>
                         <tr>
-                            <td colspan="3" class="sem-dados">
-                                Nenhum produto vendido no período selecionado.
-                            </td>
+                            <th>Posição</th>
+                            <th>Produto</th>
+                            <th>Quantidade vendida</th>
                         </tr>
+                    </thead>
 
-                    <?php endif; ?>
+                    <tbody>
 
-                </tbody>
+                        <?php if (!empty($produtos)): ?>
 
-            </table>
+                            <?php foreach ($produtos as $indice => $produto): ?>
 
-        </div>
+                                <tr>
 
-    </section>
+                                    <td>
+                                        <span class="posicao">
+                                            <?= $indice + 1 ?>
+                                        </span>
+                                    </td>
 
-    <footer class="rodape">
-        Cantina Conrado — Relatório de vendas
-    </footer>
+                                    <td>
+                                        <strong>
+                                            <?= $escapar($produto['nome_produto'] ?? 'Produto sem nome') ?>
+                                        </strong>
+                                    </td>
+
+                                    <td>
+                                        <?= number_format(
+                                            (int) ($produto['qtd_vendida'] ?? 0),
+                                            0,
+                                            ',',
+                                            '.'
+                                        ) ?>
+                                        unidades
+                                    </td>
+
+                                </tr>
+
+                            <?php endforeach; ?>
+
+                        <?php else: ?>
+
+                            <tr>
+                                <td colspan="3" class="sem-dados">
+                                    Nenhum produto vendido no período selecionado.
+                                </td>
+                            </tr>
+
+                        <?php endif; ?>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+        <footer style="text-align:center; color:#888; font-size:12px; margin:25px 0;">
+            Cantina Conrado — Relatório de vendas
+        </footer>
+
+    </main>
 
 </div>
 
