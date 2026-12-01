@@ -191,4 +191,140 @@ class Pedidos
 
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
+
+    // =========================================================
+    // DADOS DO DASHBOARD
+    // =========================================================
+
+    public function obterDadosDashboard()
+    {
+        // 1. Pedidos pendentes hoje
+
+        $sql = "SELECT COUNT(*)
+                FROM pedidos
+                WHERE data_pedido >= CURDATE()
+                  AND data_pedido < DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+                  AND status_pagamento = 'aprovado'
+                  AND status_pedido IN ('novo', 'em preparo', 'pronto')";
+
+        $pendentes = (int) $this->db->query($sql)->fetchColumn();
+
+        // 2. Pedidos concluídos hoje
+
+        $sql = "SELECT COUNT(*)
+                FROM pedidos
+                WHERE data_pedido >= CURDATE()
+                  AND data_pedido < DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+                  AND status_pedido = 'entregue'
+                  AND status_pagamento = 'aprovado'";
+
+        $concluidos = (int) $this->db->query($sql)->fetchColumn();
+
+        // 3. Faturamento do dia
+
+        $sql = "SELECT COALESCE(SUM(valor_total), 0)
+                FROM pedidos
+                WHERE data_pedido >= CURDATE()
+                  AND data_pedido < DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+                  AND status_pagamento = 'aprovado'";
+
+        $faturamento = (float) $this->db->query($sql)->fetchColumn();
+
+        // 4. Produtos com estoque baixo
+
+        $sql = "SELECT COUNT(*)
+                FROM produtos
+                WHERE estoque <= 5";
+
+        $estoqueBaixo = (int) $this->db->query($sql)->fetchColumn();
+
+        // 5. Pedidos recentes
+
+        $sql = "SELECT
+                    p.id_pedidos,
+                    p.data_pedido,
+                    p.status_pedido,
+                    COALESCE(
+                        u.nome_completo,
+                        CONCAT('Cliente #', p.id_login)
+                    ) AS nome_cliente,
+                    GROUP_CONCAT(
+                        CONCAT(ip.Quantidade, 'x ', pr.nome)
+                        SEPARATOR ', '
+                    ) AS resumo_itens
+                FROM pedidos p
+                LEFT JOIN usuarios u
+                    ON p.id_login = u.id_usuario
+                LEFT JOIN itens_pedidos ip
+                    ON p.id_pedidos = ip.ID_pedido
+                LEFT JOIN produtos pr
+                    ON ip.ID_produto = pr.id_produto
+                WHERE p.status_pagamento = 'aprovado'
+                GROUP BY
+                    p.id_pedidos,
+                    p.data_pedido,
+                    p.status_pedido,
+                    u.nome_completo,
+                    p.id_login
+                ORDER BY p.data_pedido DESC
+                LIMIT 5";
+
+        $recentes = $this->db->query($sql)->fetchAll(PDO::FETCH_ASSOC);
+
+        // 6. Vendas por categoria
+
+        $categorias = [
+            'Salgados' => 0,
+            'Bebidas' => 0,
+            'Doces' => 0
+        ];
+
+        $sql = "SELECT
+                    TRIM(pr.categoria) AS categoria,
+                    SUM(ip.Quantidade) AS qtd_vendida
+                FROM itens_pedidos ip
+                INNER JOIN pedidos p
+                    ON ip.ID_pedido = p.id_pedidos
+                INNER JOIN produtos pr
+                    ON ip.ID_produto = pr.id_produto
+                WHERE p.status_pagamento = 'aprovado'
+                GROUP BY TRIM(pr.categoria)";
+
+        $rowsCat = $this->db->query($sql)->fetchAll(PDO::FETCH_ASSOC);
+
+        $totalItens = 0;
+
+        foreach ($rowsCat as $r) {
+            $totalItens += (int) $r['qtd_vendida'];
+        }
+
+        if ($totalItens > 0) {
+            foreach ($rowsCat as $r) {
+
+                $nome = mb_strtolower(
+                    trim($r['categoria'] ?? ''),
+                    'UTF-8'
+                );
+
+                foreach ($categorias as $nomeCat => $valor) {
+
+                    if ($nome === mb_strtolower($nomeCat, 'UTF-8')) {
+
+                        $categorias[$nomeCat] = round(
+                            ((int) $r['qtd_vendida'] / $totalItens) * 100
+                        );
+                    }
+                }
+            }
+        }
+
+        return [
+            'pendentes' => $pendentes,
+            'concluidos' => $concluidos,
+            'faturamento' => $faturamento,
+            'estoque_baixo' => $estoqueBaixo,
+            'recentes' => $recentes,
+            'categorias' => $categorias
+        ];
+    }
 }
