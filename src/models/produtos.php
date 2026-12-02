@@ -91,6 +91,29 @@ public function buscarPorId(int $id_produto): ?array {
     $resultado = $stmt->fetch(PDO::FETCH_ASSOC);
     return $resultado ?: null;
 }
+public function deduzirEstoque(int $id_produto, int $quantidade): bool {
+    if ($quantidade <= 0) {
+        return false;
+    }
+
+    try {
+        // Garante que só subtrai se houver estoque suficiente e atualiza o status 'disponivel' automaticamente se zerar
+        $sql = "UPDATE produtos 
+                SET estoque = estoque - :quantidade,
+                    disponivel = CASE WHEN (estoque - :quantidade) > 0 THEN 1 ELSE 0 END
+                WHERE id_produto = :id_produto AND estoque >= :quantidade";
+
+        $stmt = $this->db->prepare($sql);
+        $stmt->bindParam(':quantidade', $quantidade, PDO::PARAM_INT);
+        $stmt->bindParam(':id_produto', $id_produto, PDO::PARAM_INT);
+        $stmt->execute();
+
+        // rowCount() retorna 1 se o produto existia e tinha estoque suficiente
+        return $stmt->rowCount() > 0;
+    } catch (PDOException $e) {
+        return false;
+    }
+}
 
     }
 ?>

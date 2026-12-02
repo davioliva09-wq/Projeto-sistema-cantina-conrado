@@ -170,7 +170,7 @@ if (
 if ($id_pedido) {
 
     $stmtCheck = $conn->prepare(
-        "SELECT status_pagamento
+        "SELECT status_pagamento, mp_payment_id
          FROM pedidos
          WHERE id_pedidos = :id
            AND id_login = :usuario"
@@ -185,7 +185,8 @@ if ($id_pedido) {
 
     if (
         !$pedExistente ||
-        $pedExistente['status_pagamento'] !== 'pendente'
+        $pedExistente['status_pagamento'] !== 'pendente' ||
+        !empty($pedExistente['mp_payment_id'])
     ) {
         $id_pedido = null;
     }
@@ -232,7 +233,6 @@ if (!$id_pedido) {
 
         $id_pedido = $conn->lastInsertId();
 
-        // Registra os produtos do pedido
         $stmtItem = $conn->prepare(
             "INSERT INTO itens_pedidos
             (
@@ -273,7 +273,7 @@ if (!$id_pedido) {
         $_SESSION[$chavePedido] = $id_pedido;
         $_SESSION[$chaveContexto] = $contextoCompra;
 
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
 
         if ($conn->inTransaction()) {
             $conn->rollBack();
@@ -284,7 +284,6 @@ if (!$id_pedido) {
 
 } else {
 
-    // Atualiza somente o valor do pedido pendente existente
     $stmtAtualizaValor = $conn->prepare(
         "UPDATE pedidos
          SET valor_subtotal = :sub,
@@ -320,6 +319,9 @@ $dados_pagamento = [
     "transaction_amount" => round($valor_total, 2),
     "description" => "Pedido #" . $id_pedido . " - Cantina Conrado",
     "payment_method_id" => "pix",
+
+    // Identifica o pedido dentro do Mercado Pago
+    "external_reference" => (string) $id_pedido,
 
     // Quando ligar o ngrok, coloque seu link HTTPS:
     // "notification_url" => "https://seu-link-ngrok",
@@ -375,7 +377,8 @@ $resultado = json_decode($response, true);
 // =====================================================
 
 if (
-    isset($resultado['point_of_interaction']['transaction_data'])
+    isset($resultado['point_of_interaction']['transaction_data']) &&
+    isset($resultado['id'])
 ) {
 
     $id_pagamento_mp = (string) $resultado['id'];
@@ -386,16 +389,18 @@ if (
     $qr_code_base64 =
         $resultado['point_of_interaction']['transaction_data']['qr_code_base64'];
 
-    // Salva identificação do pagamento
+    // Salva o ID do pagamento na coluna correta
     $stmtUpd = $conn->prepare(
         "UPDATE pedidos
-         SET `observaçao` = :obs
-         WHERE id_pedidos = :id_pedido"
+         SET mp_payment_id = :payment_id
+         WHERE id_pedidos = :id_pedido
+           AND id_login = :usuario"
     );
 
     $stmtUpd->execute([
-        ':obs' => 'MP_ID:' . $id_pagamento_mp,
-        ':id_pedido' => $id_pedido
+        ':payment_id' => $id_pagamento_mp,
+        ':id_pedido' => $id_pedido,
+        ':usuario' => $id_usuario
     ]);
 
     ?>
@@ -524,6 +529,10 @@ if (
                                     'views/index.php?pagamento=sucesso';
 
                             }, 2000);
+                        }
+
+                        if (data.status === 'erro') {
+                            console.error(data.mensagem);
                         }
 
                     })
